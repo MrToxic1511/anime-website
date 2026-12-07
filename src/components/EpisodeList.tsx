@@ -1,10 +1,11 @@
 'use client';
 import { useState, useEffect, useRef } from 'react';
-import { Play, Loader2, AlertCircle, BookOpen, ChevronRight, Zap, ZapOff } from 'lucide-react';
+import { Play, Loader2, AlertCircle, BookOpen, ChevronRight, Zap, ZapOff, Download } from 'lucide-react';
 import { AnimeSeries, Episode, MediaFormat } from '@/types';
 import { Button, Card } from '@/components/ui';
 import { saveSeries } from '@/lib/storage';
 import { sleep } from '@/lib/api-utils';
+import { downloadEpisodeZip } from '@/lib/download';
 import SceneMediaView from './SceneMediaView';
 
 interface EpisodeListProps {
@@ -18,6 +19,8 @@ export default function EpisodeList({ series, format, onUpdate }: EpisodeListPro
   const [currentAct, setCurrentAct] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const [autoGenerate, setAutoGenerate] = useState(false);
+  const [downloading, setDownloading] = useState<number | null>(null);
+  const [downloadProgress, setDownloadProgress] = useState('');
   const autoRef = useRef(false);
 
   const readyEpisodes = series.episodes.filter(e => e.status === 'ready');
@@ -92,6 +95,25 @@ export default function EpisodeList({ series, format, onUpdate }: EpisodeListPro
     }
   };
 
+  const handleDownload = async (episode: Episode) => {
+    setDownloading(episode.number);
+    setDownloadProgress('');
+    try {
+      await downloadEpisodeZip({
+        seriesTitle: series.title,
+        episodeNumber: episode.number,
+        episodeTitle: episode.title,
+        synopsis: episode.synopsis,
+        acts: episode.acts,
+      }, (done, total) => setDownloadProgress(`Downloading media ${done}/${total}...`));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Download failed');
+    } finally {
+      setDownloading(null);
+      setDownloadProgress('');
+    }
+  };
+
   if (allDone && !error) {
     return (
       <div className='space-y-4'>
@@ -106,9 +128,15 @@ export default function EpisodeList({ series, format, onUpdate }: EpisodeListPro
                 </div>
                 <p className='text-sm text-gray-500 line-clamp-1'>{ep.synopsis}</p>
               </div>
-              <Button size='sm' className='bg-green-600 hover:bg-green-700' onClick={() => { /* view scenes */ }}>
-                <Play className='w-4 h-4 mr-2' /> View Scenes
-              </Button>
+              <div className='flex gap-2'>
+                <Button size='sm' variant='outline' onClick={() => handleDownload(ep)} disabled={downloading !== null} className='gap-2'>
+                  {downloading === ep.number ? <Loader2 className='w-4 h-4 animate-spin' /> : <Download className='w-4 h-4' />}
+                  {downloading === ep.number ? (downloadProgress || 'Preparing...') : 'Download Episode'}
+                </Button>
+                <Button size='sm' className='bg-green-600 hover:bg-green-700' onClick={() => { /* view scenes */ }}>
+                  <Play className='w-4 h-4 mr-2' /> View Scenes
+                </Button>
+              </div>
             </div>
             {ep.acts.flatMap(a => a.scenes).slice(0, 2).map((scene) => (
               <SceneMediaView key={scene.id} scene={scene} format={format} />
@@ -187,6 +215,12 @@ export default function EpisodeList({ series, format, onUpdate }: EpisodeListPro
 
                   {isReady && (
                     <div className='mt-3'>
+                      <div className='flex justify-end mb-2'>
+                        <Button size='sm' variant='outline' onClick={() => handleDownload(episode)} disabled={downloading !== null} className='gap-2'>
+                          {downloading === episode.number ? <Loader2 className='w-4 h-4 animate-spin' /> : <Download className='w-4 h-4' />}
+                          {downloading === episode.number ? (downloadProgress || 'Preparing...') : 'Download Episode (ZIP)'}
+                        </Button>
+                      </div>
                       {episode.acts.flatMap(a => a.scenes).slice(0, 2).map((scene) => (
                         <SceneMediaView key={scene.id} scene={scene} format={format} />
                       ))}

@@ -1,8 +1,9 @@
 'use client';
 import { useState } from 'react';
-import { Loader2, ImageIcon, Film, RefreshCw, ArrowRightLeft, AlertTriangle, ImageOff } from 'lucide-react';
+import { Loader2, ImageIcon, Film, RefreshCw, ArrowRightLeft, AlertTriangle, ImageOff, Download } from 'lucide-react';
 import { Button } from '@/components/ui';
 import { Scene, SceneMedia, MediaGenerationResponse } from '@/types';
+import { downloadMedia } from '@/lib/download';
 
 interface SceneMediaProps {
   scene: Scene;
@@ -27,6 +28,19 @@ export default function SceneMediaView({ scene, format }: SceneMediaProps) {
   const [converting, setConverting] = useState<'image' | 'video' | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [showFallback, setShowFallback] = useState(false);
+  const [isDownloading, setIsDownloading] = useState(false);
+
+  const handleDownload = async () => {
+    if (!active) return;
+    setIsDownloading(true); setError(null);
+    try {
+      await downloadMedia(active.url, `scene-${scene.id}-${active.type}`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Download failed');
+    } finally {
+      setIsDownloading(false);
+    }
+  };
 
   const convert = async (target: 'image' | 'video') => {
     setConverting(target); setError(null);
@@ -110,6 +124,10 @@ export default function SceneMediaView({ scene, format }: SceneMediaProps) {
             Generate Still Image Version
           </Button>
         )}
+        <Button size='sm' variant='ghost' onClick={handleDownload} disabled={isDownloading} className='gap-2'>
+          {isDownloading ? <Loader2 className='w-4 h-4 animate-spin' /> : <Download className='w-4 h-4' />}
+          Download
+        </Button>
         <Button size='sm' variant='ghost' onClick={() => setActive(active.type === 'image' ? { type: 'video', url: scene.videoUrl! } : { type: 'image', url: scene.imageUrl! })} disabled={converting !== null || (active.type === 'image' ? !scene.videoUrl : !scene.imageUrl)} className='gap-2'>
           <ArrowRightLeft className='w-4 h-4' /> Switch to {active.type === 'image' ? 'Video' : 'Image'}
         </Button>
