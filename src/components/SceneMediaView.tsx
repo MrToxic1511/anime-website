@@ -1,16 +1,21 @@
 'use client';
 import { useState } from 'react';
-import { Loader2, ImageIcon, Film, RefreshCw, ArrowRightLeft, AlertTriangle, ImageOff, Download } from 'lucide-react';
+import { Loader2, ImageIcon, Film, ArrowRightLeft, ImageOff, WifiOff } from 'lucide-react';
 import { Button } from '@/components/ui';
 import { Scene, SceneMedia, MediaGenerationResponse } from '@/types';
 import { downloadMedia } from '@/lib/download';
 
-interface SceneMediaProps {
+interface SceneMediaViewProps {
   scene: Scene;
   format: 'image' | 'video';
 }
 
-async function postJson(url: string, body: Record<string, unknown>): Promise<MediaGenerationResponse> {
+interface MediaGenerationResponseWithVideo extends MediaGenerationResponse {
+  videoBase64?: string;
+  mimeType?: string;
+}
+
+async function postJson(url: string, body: Record<string, unknown>): Promise<MediaGenerationResponseWithVideo> {
   const response = await fetch(url, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -21,88 +26,114 @@ async function postJson(url: string, body: Record<string, unknown>): Promise<Med
   return data;
 }
 
-export default function SceneMediaView({ scene, format }: SceneMediaProps) {
+export default function SceneMediaView({ scene, format }: SceneMediaViewProps) {
+  const [image, setImage] = useState<SceneMedia | null>(
+    scene.imageUrl ? { type: 'image', url: scene.imageUrl } : null
+  );
+  const [video, setVideo] = useState<SceneMedia | null>(
+    scene.videoUrl ? { type: 'video', url: scene.videoUrl } : null
+  );
   const [active, setActive] = useState<SceneMedia | null>(
     scene.activeMedia ?? (scene.imageUrl ? { type: 'image', url: scene.imageUrl } : null)
   );
-  const [converting, setConverting] = useState<'image' | 'video' | null>(null);
+  const [busy, setBusy] = useState<'image' | 'video' | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [showFallback, setShowFallback] = useState(false);
-  const [isDownloading, setIsDownloading] = useState(false);
+
+  const generateImage = async () => {
+    setBusy('image'); setError(null);
+    try {
+      const res = await postJson('/api/media/image', { prompt: scene.visualPrompt });
+      if (!res.imageUrl) throw new Error('No image returned');
+      const media: SceneMedia = { type: 'image', url: res.imageUrl };
+      setImage(media);
+      setActive(media);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Image generation failed');
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const generateVideo = async (fromImage?: SceneMedia | null) => {
+    setBusy('video'); setError(null);
+    try {
+      const isConversion = fromImage?.type === 'image';
+      const res = isConversion
+        ? await postJson('/api/media/image-to-video', { imageUrl: fromImage.url, prompt: scene.visualPrompt })
+        : await postJson('/api/media/video', { prompt: scene.visualPrompt });
+      if (!res.videoBase64) throw new Error('No video returned');
+      const media: SceneMedia = { type: 'video', url: `data:${res.mimeType || 'video/mp4'};base64,${res.videoBase64}` };
+      setVideo(media);
+      setActive(media);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Video generation failed');
+    } finally {
+      setBusy(null);
+    }
+  };
 
   const handleDownload = async () => {
     if (!active) return;
-    setIsDownloading(true); setError(null);
+    setError(null);
     try {
       await downloadMedia(active.url, `scene-${scene.id}-${active.type}`);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Download failed');
-    } finally {
-      setIsDownloading(false);
-    }
-  };
-
-  const convert = async (target: 'image' | 'video') => {
-    setConverting(target); setError(null);
-    try {
-      if (target === 'image') {
-        // From existing video -> still image
-        const res = await postJson('/api/media/image', { prompt: scene.visualPrompt });
-        if (!res.imageUrl) throw new Error('No image returned');
-        setActive({ type: 'image', url: res.imageUrl });
+      // data: URLs fail fetch in some browsers; convert via blob first
+      if (active.url.startsWith('data:')) {
+        const blob = await (await fetch(active.url)).blob();
+        const objectUrl = URL.createObjectURL(blob);
+        const anchor = document.createElement('a');
+        anchor.href = objectUrl;
+        anchor.download = `scene-${scene.id}-${active.type}.mp4`;
+        anchor.click();
+        URL.revokeObjectURL(objectUrl);
       } else {
-        // From existing image -> video
-        const source = active?.type === 'image' ? active.url : scene.imageUrl;
-        if (!source) throw new Error('No source image available');
-        const res = await postJson('/api/media/image-to-video', { imageUrl: source, prompt: scene.visualPrompt });
-        if (!res.videoUrl) throw new Error('No video returned');
-        setActive({ type: 'video', url: res.videoUrl });
+        setError(err instanceof Error ? err.message : 'Download failed');
       }
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Conversion failed';
-      setError(msg);
-      if (/429|rate limit|quota|credits/i.test(msg)) setShowFallback(true);
-    } finally {
-      setConverting(null);
     }
   };
 
-  const generateDirect = async (target: 'image' | 'video') => {
-    setConverting(target); setError(null);
-    try {
-      if (target === 'image') {
-        const res = await postJson('/api/media/image', { prompt: scene.visualPrompt });
-        if (!res.imageUrl) throw new Error('No image returned');
-        setActive({ type: 'image', url: res.imageUrl });
-      } else {
-        const res = await postJson('/api/media/video', { prompt: scene.visualPrompt });
-        if (!res.videoUrl) throw new Error('No video returned');
-        setActive({ type: 'video', url: res.videoUrl });
-      }
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Generation failed';
-      setError(msg);
-      if (/429|rate limit|quota|credits/i.test(msg)) setShowFallback(true);
-    } finally {
-      setConverting(null);
-    }
-  };
-
+  // ---------- Empty state: both options side by side ----------
   if (!active) {
     return (
       <div className='mt-3 p-4 border border-dashed border-gray-300 rounded-lg text-center'>
         <ImageOff className='w-5 h-5 text-gray-300 mx-auto mb-2' />
-        <p className='text-xs text-gray-500 mb-2'>No media generated for this scene yet</p>
-        <Button size='sm' variant='outline' onClick={() => generateDirect(format)} disabled={converting !== null}>
-          {converting ? <Loader2 className='w-4 h-4 animate-spin' /> : <>Generate {format === 'image' ? 'Image' : 'Video'}</>}
-        </Button>
+        <p className='text-xs text-gray-500 mb-3'>No media generated for this scene yet</p>
+        <div className='grid grid-cols-2 gap-2'>
+          <Button size='sm' variant='outline' onClick={generateImage} disabled={busy !== null} className='gap-2'>
+            {busy === 'image' ? <Loader2 className='w-4 h-4 animate-spin' /> : <ImageIcon className='w-4 h-4' />}
+            Generate Image (Free)
+          </Button>
+          <Button size='sm' variant='outline' onClick={() => generateVideo()} disabled={busy !== null} className='gap-2'>
+            {busy === 'video' ? <Loader2 className='w-4 h-4 animate-spin' /> : <Film className='w-4 h-4' />}
+            Generate Video
+          </Button>
+        </div>
         {error && <p className='text-xs text-red-600 mt-2'>{error}</p>}
       </div>
     );
   }
 
+  // ---------- Media present ----------
   return (
     <div className='mt-3 space-y-2'>
+      {image && video && (
+        <div className='flex gap-1 p-1 bg-gray-100 rounded-lg text-xs font-medium'>
+          <button
+            onClick={() => setActive(image)}
+            className={`flex-1 py-1 rounded transition-colors ${active.type === 'image' ? 'bg-white shadow text-purple-700' : 'text-gray-500'}`}
+          >
+            Image
+          </button>
+          <button
+            onClick={() => setActive(video)}
+            className={`flex-1 py-1 rounded transition-colors ${active.type === 'video' ? 'bg-white shadow text-purple-700' : 'text-gray-500'}`}
+          >
+            Video
+          </button>
+        </div>
+      )}
+
       <div className='relative rounded-lg overflow-hidden bg-black'>
         {active.type === 'image' ? (
           // eslint-disable-next-line @next/next/no-img-element
@@ -114,38 +145,32 @@ export default function SceneMediaView({ scene, format }: SceneMediaProps) {
 
       <div className='flex flex-wrap gap-2'>
         {active.type === 'image' ? (
-          <Button size='sm' variant='outline' onClick={() => convert('video')} disabled={converting !== null} className='gap-2'>
-            {converting === 'video' ? <Loader2 className='w-4 h-4 animate-spin' /> : <Film className='w-4 h-4' />}
+          <Button size='sm' variant='outline' onClick={() => generateVideo(image)} disabled={busy !== null} className='gap-2'>
+            {busy === 'video' ? <Loader2 className='w-4 h-4 animate-spin' /> : <Film className='w-4 h-4' />}
             Animate into Video
           </Button>
         ) : (
-          <Button size='sm' variant='outline' onClick={() => convert('image')} disabled={converting !== null} className='gap-2'>
-            {converting === 'image' ? <Loader2 className='w-4 h-4 animate-spin' /> : <ImageIcon className='w-4 h-4' />}
-            Generate Still Image Version
+          <Button size='sm' variant='outline' onClick={generateImage} disabled={busy !== null} className='gap-2'>
+            {busy === 'image' ? <Loader2 className='w-4 h-4 animate-spin' /> : <ImageIcon className='w-4 h-4' />}
+            Generate Still Image
           </Button>
         )}
-        <Button size='sm' variant='ghost' onClick={handleDownload} disabled={isDownloading} className='gap-2'>
-          {isDownloading ? <Loader2 className='w-4 h-4 animate-spin' /> : <Download className='w-4 h-4' />}
+        {image && video && (
+          <Button size='sm' variant='ghost' onClick={() => setActive(active.type === 'image' ? video : image)} disabled={busy !== null} className='gap-2'>
+            <ArrowRightLeft className='w-4 h-4' /> Switch to {active.type === 'image' ? 'Video' : 'Image'}
+          </Button>
+        )}
+        <Button size='sm' variant='ghost' onClick={handleDownload} disabled={busy !== null} className='gap-2'>
           Download
-        </Button>
-        <Button size='sm' variant='ghost' onClick={() => setActive(active.type === 'image' ? { type: 'video', url: scene.videoUrl! } : { type: 'image', url: scene.imageUrl! })} disabled={converting !== null || (active.type === 'image' ? !scene.videoUrl : !scene.imageUrl)} className='gap-2'>
-          <ArrowRightLeft className='w-4 h-4' /> Switch to {active.type === 'image' ? 'Video' : 'Image'}
         </Button>
       </div>
 
-      {showFallback && active.type === 'video' && (
-        <div className='p-3 bg-amber-50 border border-amber-200 rounded-lg flex items-center justify-between gap-2'>
-          <div className='flex items-center gap-2 text-amber-700 text-xs'>
-            <AlertTriangle className='w-4 h-4 shrink-0' />
-            <span>Video credits may be exhausted. Switch to Image Mode?</span>
-          </div>
-          <Button size='sm' onClick={() => convert('image')} disabled={converting !== null}>
-            {converting === 'image' ? <Loader2 className='w-4 h-4 animate-spin' /> : <><RefreshCw className='w-3 h-3 mr-1' />Switch to Images</>}
-          </Button>
+      {error && (
+        <div className='p-3 bg-amber-50 border border-amber-200 rounded-lg flex items-start gap-2 text-amber-800 text-xs'>
+          <WifiOff className='w-4 h-4 shrink-0 mt-0.5' />
+          <span>{error} Free unlimited image generation is unaffected — you can always use that instead.</span>
         </div>
       )}
-
-      {error && !showFallback && <p className='text-xs text-red-600'>{error}</p>}
     </div>
   );
 }

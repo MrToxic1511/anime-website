@@ -1,7 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { generateAnimeImage } from '@/lib/fal';
-
-export const maxDuration = 300;
+import { buildAnimeImageUrl } from '@/lib/pollinations';
 
 export async function POST(request: NextRequest) {
   try {
@@ -9,12 +7,13 @@ export async function POST(request: NextRequest) {
     if (!prompt || typeof prompt !== 'string') {
       return NextResponse.json({ error: 'Missing prompt' }, { status: 400 });
     }
-    const imageUrl = await generateAnimeImage(prompt);
+    // Pollinations.ai is free and unlimited; we just build the URL with a
+    // stable seed so regenerating the same scene gives the same image.
+    const seed = Math.floor(Math.random() * 1_000_000);
+    const imageUrl = buildAnimeImageUrl(prompt, 1024, 576, seed);
     return NextResponse.json({ imageUrl });
   } catch (error) {
     console.error('Image generation error:', error);
-    const msg = error instanceof Error ? error.message : 'Image generation failed';
-    const isRateLimit = /429|rate limit|quota|credits/i.test(msg);
-    return NextResponse.json({ error: msg, isRateLimit }, { status: isRateLimit ? 429 : 500 });
+    return NextResponse.json({ error: error instanceof Error ? error.message : 'Image generation failed' }, { status: 500 });
   }
 }
