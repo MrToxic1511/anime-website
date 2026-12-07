@@ -23,22 +23,20 @@ export async function POST(request: NextRequest) {
     let lastError = 'Unknown error';
 
     for (const model of HF_IMAGE_MODELS) {
-      const hfRes = await fetch(
-        `https://huggingface.co{model}`,
-        {
-          method: 'POST',
-          headers: {
-            Authorization: `Bearer ${process.env.HF_TOKEN}`,
-            'Content-Type': 'application/json',
-          },
-          body: JSON.stringify({ inputs: animePrompt }),
-        }
-      );
+      const endpoint = 'https://huggingface.co' + model;
+      const hfRes = await fetch(endpoint, {
+        method: 'POST',
+        headers: {
+          Authorization: 'Bearer ' + process.env.HF_TOKEN,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ inputs: animePrompt }),
+      });
 
       if (hfRes.ok) {
         const buffer = await hfRes.arrayBuffer();
         const base64 = Buffer.from(buffer).toString('base64');
-        return NextResponse.json({ imageUrl: `data:image/jpeg;base64,${base64}` });
+        return NextResponse.json({ imageUrl: 'data:image/jpeg;base64,' + base64 });
       }
 
       lastError = `HF ${model} (${hfRes.status}): ${(await hfRes.text()).slice(0, 140)}`;
