@@ -2,19 +2,20 @@
 import { useState } from 'react';
 import Navbar from '@/components/Navbar';
 import StoryGenerator from '@/components/StoryGenerator';
-import AdminPanel from '@/components/AdminPanel';
 import CreatedStories from '@/components/CreatedStories';
 import EpisodeList from '@/components/EpisodeList';
-import { AnimeSeries } from '@/types';
+import { AnimeSeries, MediaFormat } from '@/types';
 import { Button } from '@/components/ui';
 import { ChevronLeft, LayoutDashboard } from 'lucide-react';
 
 export default function HomePage() {
   const [selectedSeries, setSelectedSeries] = useState<AnimeSeries | null>(null);
+  const [selectedFormat, setSelectedFormat] = useState<MediaFormat>('image');
   const [refreshTrigger, setRefreshTrigger] = useState(0);
 
-  const handleSeriesCreated = (series: AnimeSeries) => {
+  const handleSeriesCreated = (series: AnimeSeries, format: MediaFormat) => {
     setSelectedSeries(series);
+    setSelectedFormat(format);
     setRefreshTrigger(prev => prev + 1);
   };
 
@@ -33,15 +34,16 @@ export default function HomePage() {
                 <p className='text-sm text-gray-500'>{selectedSeries.episodes.filter(e => e.status === 'ready').length}/{selectedSeries.totalEpisodes} Episodes Ready</p>
               </div>
             </div>
-            
+
             <div className='grid lg:grid-cols-4 gap-8'>
               <div className='lg:col-span-3'>
-                <EpisodeList 
-                  series={selectedSeries} 
+                <EpisodeList
+                  series={selectedSeries}
+                  format={selectedFormat}
                   onUpdate={(updated) => {
                     setSelectedSeries(updated);
                     setRefreshTrigger(prev => prev + 1);
-                  }} 
+                  }}
                 />
               </div>
               <div className='lg:col-span-1 space-y-6'>
@@ -60,7 +62,6 @@ export default function HomePage() {
                     </div>
                   </div>
                 </div>
-                <AdminPanel />
               </div>
             </div>
           </div>
@@ -71,7 +72,7 @@ export default function HomePage() {
                 Anime Series Creator
               </h1>
               <p className='text-xl text-gray-600 max-w-2xl mx-auto'>
-                Generate consistent 1–24 episode series with Series Bibles, multi-act storytelling, and Ken Burns animatics.
+                Generate consistent 1–24 episode series with Series Bibles, image-to-video conversion, and one-at-a-time episode generation.
               </p>
             </div>
             <div className='grid lg:grid-cols-3 gap-8 mb-12'>
@@ -82,9 +83,9 @@ export default function HomePage() {
               <h2 className='text-3xl font-bold text-center mb-8'>Pro Features</h2>
               <div className='grid md:grid-cols-3 gap-6 max-w-5xl mx-auto'>
                 {[
-                  { icon: '🎬', title: '15–20 Min Episodes', desc: 'Granular 5-Act generation with 60–80 scenes per episode for deep storytelling.' },
+                  { icon: '🎬', title: '1–24 Episode Slider', desc: 'Choose exactly how many episodes you want, then generate them one at a time to avoid rate limits.' },
                   { icon: '📚', title: 'Series Bible', desc: 'Locked character designs and world rules ensure consistency across all 24 episodes.' },
-                  { icon: '📺', title: 'Animatic Player', desc: 'Ken Burns pan/zoom, subtitles, and character-specific TTS voices.' },
+                  { icon: '🔄', title: 'Image ↔ Video', desc: 'Convert any anime still into an animated clip, or pull a still frame back out of any video.' },
                 ].map((step, i) => (
                   <div key={i} className='p-6 bg-white rounded-xl border border-gray-200 hover:shadow-lg transition-shadow'>
                     <div className='text-4xl mb-3'>{step.icon}</div>
@@ -98,7 +99,7 @@ export default function HomePage() {
         )}
       </main>
       <footer className='border-t border-gray-200 py-8 mt-16'>
-        <p className='text-center text-gray-500 text-sm'>Built for anime series creators • Powered by Groq & Pollinations</p>
+        <p className='text-center text-gray-500 text-sm'>Built for anime series creators • Powered by Gemini & fal.ai</p>
       </footer>
     </div>
   );

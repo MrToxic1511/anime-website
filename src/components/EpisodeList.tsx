@@ -1,29 +1,38 @@
 'use client';
-import { useState } from 'react';
-import { Play, Loader2, CheckCircle2, AlertCircle, BookOpen, Clock, ChevronRight } from 'lucide-react';
-import { AnimeSeries, Episode, Act } from '@/types';
+import { useState, useEffect, useRef } from 'react';
+import { Play, Loader2, AlertCircle, BookOpen, ChevronRight, Zap, ZapOff } from 'lucide-react';
+import { AnimeSeries, Episode, MediaFormat } from '@/types';
 import { Button, Card } from '@/components/ui';
 import { saveSeries } from '@/lib/storage';
 import { sleep } from '@/lib/api-utils';
-import AnimaticPlayer from './AnimaticPlayer';
+import SceneMediaView from './SceneMediaView';
 
-interface EpisodeListProps { 
+interface EpisodeListProps {
   series: AnimeSeries;
+  format: MediaFormat;
   onUpdate: (series: AnimeSeries) => void;
 }
 
-export default function EpisodeList({ series, onUpdate }: EpisodeListProps) {
+export default function EpisodeList({ series, format, onUpdate }: EpisodeListProps) {
   const [generatingEpisode, setGeneratingEpisode] = useState<number | null>(null);
   const [currentAct, setCurrentAct] = useState(0);
   const [error, setError] = useState<string | null>(null);
-  const [playingEpisode, setPlayingEpisode] = useState<Episode | null>(null);
+  const [autoGenerate, setAutoGenerate] = useState(false);
+  const autoRef = useRef(false);
+
+  const readyEpisodes = series.episodes.filter(e => e.status === 'ready');
+  const nextEpisode = series.episodes.find(e => e.status !== 'ready');
+  const isBusy = generatingEpisode !== null;
+  const allDone = !nextEpisode;
+
+  useEffect(() => { autoRef.current = autoGenerate; }, [autoGenerate]);
 
   const generateEpisode = async (episodeNumber: number) => {
     setGeneratingEpisode(episodeNumber);
     setError(null);
-    const episodeIndex = series.episodes.findIndex(e => e.number === episodeNumber);
-    const updatedSeries = { ...series };
-    const episode = updatedSeries.episodes[episodeIndex];
+    const updatedSeries: AnimeSeries = JSON.parse(JSON.stringify(series));
+    const episode = updatedSeries.episodes.find(e => e.number === episodeNumber);
+    if (!episode) return;
 
     episode.status = 'generating';
     episode.acts = [];
@@ -32,21 +41,15 @@ export default function EpisodeList({ series, onUpdate }: EpisodeListProps) {
     try {
       for (let actNum = 1; actNum <= 5; actNum++) {
         setCurrentAct(actNum);
-
         const previousActsContext = episode.acts
           .map(a => `Act ${a.number}: ${a.scenes.map(s => s.dialogue).join(' ')}`)
           .join('\n')
-          .substring(0, 1000); // Keep it within limits
+          .substring(0, 1000);
 
         const response = await fetch('/api/generate/act', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            series: updatedSeries,
-            episodeNumber,
-            actNumber: actNum,
-            previousActsContext
-          })
+          body: JSON.stringify({ series: updatedSeries, episodeNumber, actNumber: actNum, previousActsContext })
         });
 
         if (!response.ok) {
@@ -58,50 +61,99 @@ export default function EpisodeList({ series, onUpdate }: EpisodeListProps) {
         episode.acts.push(act);
         episode.generationProgress = (actNum / 5) * 100;
 
-        // Save progress to IndexedDB after each act
         await saveSeries(updatedSeries);
-        onUpdate({ ...updatedSeries });
+        onUpdate(JSON.parse(JSON.stringify(updatedSeries)));
 
-        if (actNum < 5) {
-          // Mandatory 3s pause between acts to avoid rate limits
-          await sleep(3000);
-        }
+        if (actNum < 5) await sleep(3000);
       }
 
       episode.status = 'ready';
       await saveSeries(updatedSeries);
-      onUpdate({ ...updatedSeries });
+      onUpdate(JSON.parse(JSON.stringify(updatedSeries)));
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Generation failed');
-      episode.status = 'planned'; // Reset on error
-      onUpdate({ ...updatedSeries });
+      episode.status = 'planned';
+      onUpdate(JSON.parse(JSON.stringify(updatedSeries)));
+      return false;
     } finally {
       setGeneratingEpisode(null);
       setCurrentAct(0);
     }
+    return true;
   };
 
-  if (playingEpisode) {
+  const generateNext = async () => {
+    if (!nextEpisode || isBusy) return;
+    const ok = await generateEpisode(nextEpisode.number);
+    if (ok && autoRef.current) {
+      await sleep(3000);
+      const remaining = series.episodes.find(e => e.number > nextEpisode.number && e.status !== 'ready');
+      if (remaining && autoRef.current) generateEpisode(remaining.number);
+    }
+  };
+
+  if (allDone && !error) {
     return (
-      <div className='fixed inset-0 z-[100] bg-black'>
-        <AnimaticPlayer 
-          episode={playingEpisode} 
-          characters={series.bible.mainCharacters}
-          onClose={() => setPlayingEpisode(null)} 
-        />
+      <div className='space-y-4'>
+        <h2 className='text-xl font-bold flex items-center gap-2'><BookOpen className='w-5 h-5' /> Episode Roadmap</h2>
+        {series.episodes.map((ep) => (
+          <Card key={ep.number} className='p-4'>
+            <div className='flex items-center justify-between gap-4'>
+              <div className='flex-1'>
+                <div className='flex items-center gap-3 mb-1'>
+                  <span className='px-2 py-0.5 rounded text-xs font-mono bg-green-100 text-green-700'>EP {ep.number}</span>
+                  <h3 className='font-bold text-gray-800'>{ep.title}</h3>
+                </div>
+                <p className='text-sm text-gray-500 line-clamp-1'>{ep.synopsis}</p>
+              </div>
+              <Button size='sm' className='bg-green-600 hover:bg-green-700' onClick={() => { /* view scenes */ }}>
+                <Play className='w-4 h-4 mr-2' /> View Scenes
+              </Button>
+            </div>
+            {ep.acts.flatMap(a => a.scenes).slice(0, 2).map((scene) => (
+              <SceneMediaView key={scene.id} scene={scene} format={format} />
+            ))}
+          </Card>
+        ))}
       </div>
     );
   }
 
   return (
     <div className='space-y-4'>
-      <h2 className='text-xl font-bold flex items-center gap-2'><BookOpen className='w-5 h-5' /> Episode Roadmap</h2>
+      <div className='flex items-center justify-between'>
+        <h2 className='text-xl font-bold flex items-center gap-2'><BookOpen className='w-5 h-5' /> Episode Roadmap</h2>
+        <button
+          onClick={() => setAutoGenerate(!autoGenerate)}
+          className={`flex items-center gap-2 px-3 py-1.5 rounded-lg text-sm border transition-colors ${autoGenerate ? 'bg-purple-100 border-purple-300 text-purple-700' : 'bg-white border-gray-200 text-gray-600'}`}
+        >
+          {autoGenerate ? <Zap className='w-4 h-4' /> : <ZapOff className='w-4 h-4' />}
+          Auto-generate remaining: {autoGenerate ? 'ON' : 'OFF'}
+        </button>
+      </div>
 
       {error && (
-        <div className='p-4 bg-red-50 border border-red-200 rounded-xl flex items-center gap-3 text-red-700 mb-4'>
+        <div className='p-4 bg-red-50 border border-red-200 rounded-xl flex items-center gap-3 text-red-700'>
           <AlertCircle className='w-5 h-5' />
           <p className='text-sm'>{error}</p>
         </div>
+      )}
+
+      {!isBusy && nextEpisode && (
+        <Card className='p-4 border-2 border-purple-300 bg-purple-50/40'>
+          <div className='flex flex-col sm:flex-row sm:items-center justify-between gap-3'>
+            <div>
+              <p className='text-sm text-gray-500'>Up Next</p>
+              <h3 className='font-bold text-gray-800'>
+                Generate Next Episode (Episode {nextEpisode.number} of {series.totalEpisodes})
+              </h3>
+              <p className='text-xs text-gray-500 mt-0.5'>{nextEpisode.title} — {nextEpisode.synopsis.slice(0, 100)}...</p>
+            </div>
+            <Button onClick={generateNext} className='whitespace-nowrap'>
+              {generatingEpisode !== null ? <Loader2 className='w-4 h-4 animate-spin' /> : <>Generate Next Episode <ChevronRight className='w-4 h-4 ml-1' /></>}
+            </Button>
+          </div>
+        </Card>
       )}
 
       <div className='grid gap-4'>
@@ -128,33 +180,17 @@ export default function EpisodeList({ series, onUpdate }: EpisodeListProps) {
                         <span>{Math.round(episode.generationProgress)}%</span>
                       </div>
                       <div className='w-full h-1.5 bg-purple-100 rounded-full overflow-hidden'>
-                        <div 
-                          className='h-full bg-purple-500 transition-all duration-500' 
-                          style={{ width: `${episode.generationProgress}%` }} 
-                        />
+                        <div className='h-full bg-purple-500 transition-all duration-500' style={{ width: `${episode.generationProgress}%` }} />
                       </div>
                     </div>
                   )}
-                </div>
 
-                <div className='flex items-center gap-2'>
-                  {isReady ? (
-                    <Button onClick={() => setPlayingEpisode(episode)} size='sm' className='bg-green-600 hover:bg-green-700'>
-                      <Play className='w-4 h-4 mr-2' /> Play Episode
-                    </Button>
-                  ) : (
-                    <Button 
-                      onClick={() => generateEpisode(episode.number)} 
-                      disabled={generatingEpisode !== null}
-                      size='sm'
-                      variant={isGenerating ? 'outline' : 'default'}
-                    >
-                      {isGenerating ? (
-                        <Loader2 className='w-4 h-4 animate-spin' />
-                      ) : (
-                        <>Generate <ChevronRight className='w-4 h-4 ml-1' /></>
-                      )}
-                    </Button>
+                  {isReady && (
+                    <div className='mt-3'>
+                      {episode.acts.flatMap(a => a.scenes).slice(0, 2).map((scene) => (
+                        <SceneMediaView key={scene.id} scene={scene} format={format} />
+                      ))}
+                    </div>
                   )}
                 </div>
               </div>

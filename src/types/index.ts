@@ -17,12 +17,23 @@ export interface SeriesBible {
   }[];
 }
 
+export type MediaFormat = 'image' | 'video';
+
+export type MediaType = 'image' | 'video';
+
+export interface SceneMedia {
+  type: MediaType;
+  url: string;
+}
+
 export interface Scene {
   id: string;
   characterName?: string;
   dialogue: string;
   visualPrompt: string;
   imageUrl?: string;
+  videoUrl?: string;
+  activeMedia?: SceneMedia;
 }
 
 export interface Act {
@@ -59,5 +70,11 @@ export interface GenerationRequest {
   genre?: string[];
   tone?: string;
   episodeCount?: number;
-  apiKey?: string;
+}
+
+export interface MediaGenerationResponse {
+  imageUrl?: string;
+  videoUrl?: string;
+  error?: string;
+  isRateLimit?: boolean;
 }
