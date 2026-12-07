@@ -4,7 +4,7 @@ import { BIBLE_SYSTEM_PROMPT, BIBLE_USER_PROMPT, ACT_SYSTEM_PROMPT, ACT_USER_PRO
 const GEMINI_URL = (model: string) =>
   `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`;
 
-const GEMINI_MODEL = 'gemini-2.5-flash';
+const GEMINI_MODEL = 'gemini-3.5-flash-lite';
 
 /**
  * Server-only: call Google Gemini with exponential backoff retry on 429.

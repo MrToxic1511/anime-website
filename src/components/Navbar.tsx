@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import { Sparkles } from 'lucide-react';
 
 export default function Navbar() {
   return (
@@ -6,7 +7,7 @@ export default function Navbar() {
       <div className='max-w-7xl mx-auto px-4 sm:px-6 lg:px-8'>
         <div className='flex items-center justify-between h-16'>
           <Link href='/' className='flex items-center gap-2'>
-            <span className='text-2xl'>âœ¨</span>
+            <Sparkles className='w-5 h-5 text-purple-600' />
             <span className='font-bold text-xl bg-gradient-to-r from-purple-600 to-pink-600 bg-clip-text text-transparent'>AnimeStory</span>
           </Link>
           <div className='flex items-center gap-4'>
