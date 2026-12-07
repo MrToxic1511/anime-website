@@ -1,0 +1,105 @@
+'use client';
+import { useState } from 'react';
+import Navbar from '@/components/Navbar';
+import StoryGenerator from '@/components/StoryGenerator';
+import AdminPanel from '@/components/AdminPanel';
+import CreatedStories from '@/components/CreatedStories';
+import EpisodeList from '@/components/EpisodeList';
+import { AnimeSeries } from '@/types';
+import { Button } from '@/components/ui';
+import { ChevronLeft, LayoutDashboard } from 'lucide-react';
+
+export default function HomePage() {
+  const [selectedSeries, setSelectedSeries] = useState<AnimeSeries | null>(null);
+  const [refreshTrigger, setRefreshTrigger] = useState(0);
+
+  const handleSeriesCreated = (series: AnimeSeries) => {
+    setSelectedSeries(series);
+    setRefreshTrigger(prev => prev + 1);
+  };
+
+  return (
+    <div className='min-h-screen bg-gradient-to-b from-purple-50 via-white to-pink-50'>
+      <Navbar />
+      <main className='max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8'>
+        {selectedSeries ? (
+          <div className='space-y-6'>
+            <div className='flex items-center justify-between'>
+              <Button variant='ghost' onClick={() => setSelectedSeries(null)} className='gap-2'>
+                <ChevronLeft className='w-4 h-4' /> Back to Library
+              </Button>
+              <div className='text-right'>
+                <h1 className='text-2xl font-bold text-gray-800'>{selectedSeries.title}</h1>
+                <p className='text-sm text-gray-500'>{selectedSeries.episodes.filter(e => e.status === 'ready').length}/{selectedSeries.totalEpisodes} Episodes Ready</p>
+              </div>
+            </div>
+            
+            <div className='grid lg:grid-cols-4 gap-8'>
+              <div className='lg:col-span-3'>
+                <EpisodeList 
+                  series={selectedSeries} 
+                  onUpdate={(updated) => {
+                    setSelectedSeries(updated);
+                    setRefreshTrigger(prev => prev + 1);
+                  }} 
+                />
+              </div>
+              <div className='lg:col-span-1 space-y-6'>
+                <div className='p-4 bg-white rounded-xl border border-gray-200'>
+                  <h3 className='font-bold mb-2 flex items-center gap-2'><LayoutDashboard className='w-4 h-4' /> Series Bible</h3>
+                  <div className='text-xs text-gray-600 space-y-2'>
+                    <p><strong>Genre:</strong> {selectedSeries.genre.join(', ')}</p>
+                    <p><strong>Tone:</strong> {selectedSeries.tone}</p>
+                    <div className='pt-2 border-t'>
+                      <strong>Characters:</strong>
+                      <ul className='mt-1 space-y-1'>
+                        {selectedSeries.bible.mainCharacters.map(c => (
+                          <li key={c.name}>• {c.name} ({c.role})</li>
+                        ))}
+                      </ul>
+                    </div>
+                  </div>
+                </div>
+                <AdminPanel />
+              </div>
+            </div>
+          </div>
+        ) : (
+          <>
+            <div className='text-center mb-12'>
+              <h1 className='text-4xl md:text-5xl lg:text-6xl font-bold bg-gradient-to-r from-purple-600 to-pink-600 bg-clip-text text-transparent mb-4'>
+                Anime Series Creator
+              </h1>
+              <p className='text-xl text-gray-600 max-w-2xl mx-auto'>
+                Generate consistent 1–24 episode series with Series Bibles, multi-act storytelling, and Ken Burns animatics.
+              </p>
+            </div>
+            <div className='grid lg:grid-cols-3 gap-8 mb-12'>
+              <div className='lg:col-span-2'><StoryGenerator onSeriesCreated={handleSeriesCreated} /></div>
+              <div className='lg:col-span-1'><CreatedStories onSelectSeries={setSelectedSeries} refreshTrigger={refreshTrigger} /></div>
+            </div>
+            <section className='mt-16'>
+              <h2 className='text-3xl font-bold text-center mb-8'>Pro Features</h2>
+              <div className='grid md:grid-cols-3 gap-6 max-w-5xl mx-auto'>
+                {[
+                  { icon: '🎬', title: '15–20 Min Episodes', desc: 'Granular 5-Act generation with 60–80 scenes per episode for deep storytelling.' },
+                  { icon: '📚', title: 'Series Bible', desc: 'Locked character designs and world rules ensure consistency across all 24 episodes.' },
+                  { icon: '📺', title: 'Animatic Player', desc: 'Ken Burns pan/zoom, subtitles, and character-specific TTS voices.' },
+                ].map((step, i) => (
+                  <div key={i} className='p-6 bg-white rounded-xl border border-gray-200 hover:shadow-lg transition-shadow'>
+                    <div className='text-4xl mb-3'>{step.icon}</div>
+                    <h3 className='text-xl font-semibold mb-2'>{step.title}</h3>
+                    <p className='text-gray-600'>{step.desc}</p>
+                  </div>
+                ))}
+              </div>
+            </section>
+          </>
+        )}
+      </main>
+      <footer className='border-t border-gray-200 py-8 mt-16'>
+        <p className='text-center text-gray-500 text-sm'>Built for anime series creators • Powered by Groq & Pollinations</p>
+      </footer>
+    </div>
+  );
+}
