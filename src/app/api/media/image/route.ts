@@ -34,11 +34,13 @@ export async function POST(request: NextRequest) {
       'flux-1-schnell',
     ].join('/');
 
-    const cfRes = await fetch(cfUrl, {
+  const cfRes = await fetch(cfUrl, {
       method: 'POST',
       headers: {
         Authorization: 'Bearer ' + token,
         'Content-Type': 'application/json',
+        Accept: 'application/json',
+        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
       },
       body: JSON.stringify({ prompt: animePrompt, num_steps: 4 }),
     });
