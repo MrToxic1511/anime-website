@@ -1,14 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
 
 const PROVIDERS = [
-  {
-    url: 'https://' + 'router.huggingface.co/together/v1/images/generations',
-    model: 'black-forest-labs/FLUX.1-schnell',
-  },
-  {
-    url: 'https://' + 'router.huggingface.co/nebius/v1/images/generations',
-    model: 'black-forest-labs/FLUX.1-schnell',
-  },
+  'https://' + 'router.huggingface.co/wavespeed/models/black-forest-labs/FLUX.1-schnell',
+  'https://' + 'router.huggingface.co/hf-inference/models/black-forest-labs/FLUX.1-dev',
 ];
 
 export async function POST(request: NextRequest) {
@@ -25,33 +19,23 @@ export async function POST(request: NextRequest) {
     const animePrompt = `${prompt}, high quality anime style illustration, cel shaded, vibrant colors, detailed background, cinematic lighting`;
     let lastError = 'Unknown error';
 
-    for (const p of PROVIDERS) {
-      const hfRes = await fetch(p.url, {
+    for (const endpoint of PROVIDERS) {
+      const hfRes = await fetch(endpoint, {
         method: 'POST',
         headers: {
           Authorization: 'Bearer ' + process.env.HF_TOKEN,
           'Content-Type': 'application/json',
         },
-        body: JSON.stringify({
-          model: p.model,
-          prompt: animePrompt,
-          response_format: 'b64_json',
-        }),
+        body: JSON.stringify({ inputs: animePrompt }),
       });
 
       if (hfRes.ok) {
-        const data = await hfRes.json();
-        const b64 = data?.data?.[0]?.b64_json;
-        if (b64) {
-          return NextResponse.json({ imageUrl: 'data:image/jpeg;base64,' + b64 });
-        }
-        const url = data?.data?.[0]?.url;
-        if (url) {
-          return NextResponse.json({ imageUrl: url });
-        }
+        const buffer = await hfRes.arrayBuffer();
+        const base64 = Buffer.from(buffer).toString('base64');
+        return NextResponse.json({ imageUrl: 'data:image/jpeg;base64,' + base64 });
       }
 
-      lastError = `${p.url.split('/')[3]} (${hfRes.status}): ${(await hfRes.text()).slice(0, 140)}`;
+      lastError = `${endpoint.split('/')[3]} (${hfRes.status}): ${(await hfRes.text()).slice(0, 140)}`;
     }
 
     return NextResponse.json({ error: lastError }, { status: 502 });
