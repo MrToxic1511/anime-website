@@ -1,10 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
 
-const PROVIDERS = [
-  'https://' + 'router.huggingface.co/wavespeed/models/black-forest-labs/FLUX.1-schnell',
-  'https://' + 'router.huggingface.co/hf-inference/models/black-forest-labs/FLUX.1-dev',
-];
-
 export async function POST(request: NextRequest) {
   try {
     const { prompt } = await request.json();
@@ -12,33 +7,66 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'Missing prompt' }, { status: 400 });
     }
 
-    if (!process.env.HF_TOKEN) {
-      return NextResponse.json({ error: 'HF_TOKEN missing in .env' }, { status: 500 });
+    const apiKey = process.env.GEMINI_API_KEY;
+    if (!apiKey) {
+      return NextResponse.json({ error: 'GEMINI_API_KEY missing in .env' }, { status: 500 });
     }
 
-    const animePrompt = `${prompt}, high quality anime style illustration, cel shaded, vibrant colors, detailed background, cinematic lighting`;
-    let lastError = 'Unknown error';
+    const animePrompt = `${prompt}, high quality anime style illustration, cel shaded, vibrant colors, detailed anime background, cinematic lighting, 16:9 widescreen`;
 
-    for (const endpoint of PROVIDERS) {
-      const hfRes = await fetch(endpoint, {
-        method: 'POST',
-        headers: {
-          Authorization: 'Bearer ' + process.env.HF_TOKEN,
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({ inputs: animePrompt }),
-      });
+    // 1. Try Gemini native image generation (free tier supported on Google AI Studio keys)
+    const geminiUrl =
+      'https://' +
+      'https://googleapis.com' +
+      apiKey;
 
-      if (hfRes.ok) {
-        const buffer = await hfRes.arrayBuffer();
-        const base64 = Buffer.from(buffer).toString('base64');
-        return NextResponse.json({ imageUrl: 'data:image/jpeg;base64,' + base64 });
+    const gemRes = await fetch(geminiUrl, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        contents: [{ parts: [{ text: animePrompt }] }],
+        generationConfig: { responseModalities: ['IMAGE'] },
+      }),
+    });
+
+    if (gemRes.ok) {
+      const data = await gemRes.json();
+      const parts = data?.candidates?.[0]?.content?.parts || [];
+      const imgPart = parts.find((p: { inlineData?: { data?: string; mimeType?: string } }) => p.inlineData?.data);
+      if (imgPart?.inlineData?.data) {
+        const mime = imgPart.inlineData.mimeType || 'image/png';
+        return NextResponse.json({ imageUrl: `data:${mime};base64,${imgPart.inlineData.data}` });
       }
-
-      lastError = `${endpoint.split('/')[3]} (${hfRes.status}): ${(await hfRes.text()).slice(0, 140)}`;
     }
 
-    return NextResponse.json({ error: lastError }, { status: 502 });
+    // 2. Fallback to Imagen 3 via the same GEMINI_API_KEY
+    const imagenUrl =
+      'https://' +
+      'https://googleapis.com' +
+      apiKey;
+
+    const imgRes = await fetch(imagenUrl, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        instances: [{ prompt: animePrompt }],
+        parameters: { sampleCount: 1, aspectRatio: '16:9' },
+      }),
+    });
+
+    if (imgRes.ok) {
+      const data = await imgRes.json();
+      const b64 = data?.predictions?.[0]?.bytesBase64Encoded;
+      if (b64) {
+        return NextResponse.json({ imageUrl: `data:image/png;base64,${b64}` });
+      }
+    }
+
+    const errText = await gemRes.text();
+    return NextResponse.json(
+      { error: `Gemini Image (${gemRes.status}): ${errText.slice(0, 150)}` },
+      { status: 502 }
+    );
   } catch (error) {
     console.error('Image generation error:', error);
     return NextResponse.json(
