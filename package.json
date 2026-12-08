@@ -9,6 +9,7 @@
     "lint": "next lint"
   },
   "dependencies": {
+    "@netlify/plugin-nextjs": "^5.16.11",
     "clsx": "^2.1.0",
     "jszip": "^3.10.2",
     "lucide-react": "^0.344.0",
