@@ -1,5 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 
+export const maxDuration = 60;
+
 export async function POST(request: NextRequest) {
   try {
     const { prompt } = await request.json();
@@ -7,12 +9,12 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'Missing prompt' }, { status: 400 });
     }
 
-    const accountId = process.env.CLOUDFLARE_ACCOUNT_ID;
-    const token = process.env.CLOUDFLARE_API_TOKEN;
+    const accountId = (process.env.CLOUDFLARE_ACCOUNT_ID || '').trim();
+    const token = (process.env.CLOUDFLARE_API_TOKEN || '').trim();
 
     if (!accountId || !token) {
       return NextResponse.json(
-        { error: 'Add CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_API_TOKEN to .env and restart Terminal.' },
+        { error: 'Missing CLOUDFLARE_ACCOUNT_ID or CLOUDFLARE_API_TOKEN in Vercel.' },
         { status: 500 }
       );
     }
@@ -34,13 +36,11 @@ export async function POST(request: NextRequest) {
       'flux-1-schnell',
     ].join('/');
 
-  const cfRes = await fetch(cfUrl, {
+    const cfRes = await fetch(cfUrl, {
       method: 'POST',
       headers: {
         Authorization: 'Bearer ' + token,
         'Content-Type': 'application/json',
-        Accept: 'application/json',
-        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
       },
       body: JSON.stringify({ prompt: animePrompt, num_steps: 4 }),
     });
@@ -61,10 +61,12 @@ export async function POST(request: NextRequest) {
 
     return NextResponse.json({ imageUrl: 'data:image/jpeg;base64,' + b64 });
   } catch (error) {
-    console.error('Image generation error:', error);
-    return NextResponse.json(
-      { error: error instanceof Error ? error.message : 'Image generation failed' },
-      { status: 500 }
-    );
+    const err = error as Error & { cause?: { code?: string; message?: string } };
+    const causeMsg = err?.cause?.code || err?.cause?.message || '';
+    const detail = err?.message
+      ? `${err.message}${causeMsg ? ` [${causeMsg}]` : ''}`
+      : 'Image generation failed';
+    console.error('Image generation error:', detail);
+    return NextResponse.json({ error: detail }, { status: 500 });
   }
 }
