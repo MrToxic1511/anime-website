@@ -23,7 +23,7 @@ export async function POST(request: NextRequest) {
     let lastError = 'Unknown error';
 
     for (const model of HF_IMAGE_MODELS) {
-      const endpoint = 'https://huggingface.co' + model;
+      const endpoint = 'https://router.huggingface.co/hf-inference/models/' + model;
       const hfRes = await fetch(endpoint, {
         method: 'POST',
         headers: {
