@@ -1,6 +1,44 @@
 import { NextRequest, NextResponse } from 'next/server';
+import https from 'node:https';
 
 export const maxDuration = 60;
+
+function postJsonHttps(
+  hostname: string,
+  path: string,
+  token: string,
+  payload: Record<string, unknown>
+): Promise<{ status: number; body: string }> {
+  return new Promise((resolve, reject) => {
+    const data = JSON.stringify(payload);
+    const req = https.request(
+      {
+        hostname,
+        port: 443,
+        path,
+        method: 'POST',
+        headers: {
+          Authorization: 'Bearer ' + token,
+          'Content-Type': 'application/json',
+          'Content-Length': Buffer.byteLength(data),
+        },
+      },
+      (res) => {
+        const chunks: Buffer[] = [];
+        res.on('data', (chunk) => chunks.push(Buffer.from(chunk)));
+        res.on('end', () => {
+          resolve({
+            status: res.statusCode || 500,
+            body: Buffer.concat(chunks).toString('utf8'),
+          });
+        });
+      }
+    );
+    req.on('error', reject);
+    req.write(data);
+    req.end();
+  });
+}
 
 export async function POST(request: NextRequest) {
   try {
@@ -9,7 +47,7 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'Missing prompt' }, { status: 400 });
     }
 
-    const accountId = (process.env.CLOUDFLARE_ACCOUNT_ID || '').trim();
+    const accountId = (process.env.CLOUDFLARE_ACCOUNT_ID || '').replace(/[^a-zA-Z0-9_-]/g, '');
     const token = (process.env.CLOUDFLARE_API_TOKEN || '').trim();
 
     if (!accountId || !token) {
@@ -20,52 +58,29 @@ export async function POST(request: NextRequest) {
     }
 
     const animePrompt = `${prompt}, high quality anime style illustration, cel shaded, vibrant colors, detailed anime background, cinematic lighting`;
+    const apiPath = `/client/v4/accounts/${accountId}/ai/run/@cf/black-forest-labs/flux-1-schnell`;
 
-    const cfUrl = [
-      'https:',
-      '',
-      'https://cloudflare.com',
-      'client',
-      'v4',
-      'accounts',
-      accountId,
-      'ai',
-      'run',
-      '@cf',
-      'black-forest-labs',
-      'flux-1-schnell',
-    ].join('/');
-
-    const cfRes = await fetch(cfUrl, {
-      method: 'POST',
-      headers: {
-        Authorization: 'Bearer ' + token,
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({ prompt: animePrompt, num_steps: 4 }),
+    const cfRes = await postJsonHttps('https://cloudflare.com', apiPath, token, {
+      prompt: animePrompt,
+      num_steps: 4,
     });
 
-    if (!cfRes.ok) {
-      const errText = await cfRes.text();
+    if (cfRes.status < 200 || cfRes.status >= 300) {
       return NextResponse.json(
-        { error: `Cloudflare AI (${cfRes.status}): ${errText.slice(0, 140)}` },
+        { error: `Cloudflare AI (${cfRes.status}): ${cfRes.body.slice(0, 140)}` },
         { status: cfRes.status }
       );
     }
 
-    const data = await cfRes.json();
-    const b64 = data?.result?.image;
+    const parsed = JSON.parse(cfRes.body);
+    const b64 = parsed?.result?.image;
     if (!b64) {
       return NextResponse.json({ error: 'No image returned from Cloudflare AI' }, { status: 502 });
     }
 
     return NextResponse.json({ imageUrl: 'data:image/jpeg;base64,' + b64 });
   } catch (error) {
-    const err = error as Error & { cause?: { code?: string; message?: string } };
-    const causeMsg = err?.cause?.code || err?.cause?.message || '';
-    const detail = err?.message
-      ? `${err.message}${causeMsg ? ` [${causeMsg}]` : ''}`
-      : 'Image generation failed';
+    const detail = error instanceof Error ? error.message : 'Image generation failed';
     console.error('Image generation error:', detail);
     return NextResponse.json({ error: detail }, { status: 500 });
   }
