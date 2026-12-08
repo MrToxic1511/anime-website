@@ -1,4 +1,3 @@
-ts
 import { NextRequest, NextResponse } from 'next/server';
 
 const HF_IMAGE_MODELS = [
@@ -22,8 +21,7 @@ export async function POST(request: NextRequest) {
 
     const animePrompt = `${prompt}, high quality anime style illustration, cel shaded, vibrant colors, detailed background, cinematic lighting`;
     let lastError = 'Unknown error';
-
-    for (const model of HF_IMAGE_MODELS) {
+for (const model of HF_IMAGE_MODELS) {
       const endpoint = 'https://huggingface.co' + model;
       const hfRes = await fetch(endpoint, {
         method: 'POST',
