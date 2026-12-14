@@ -1,6 +1,6 @@
 'use client';
 import { useState, useEffect, useRef } from 'react';
-import { Play, Loader2, AlertCircle, BookOpen, ChevronRight, Zap, ZapOff, Download, ChevronUp } from 'lucide-react';
+import { Loader2, AlertCircle, BookOpen, ChevronRight, Zap, ZapOff, Download, Play, ChevronUp } from 'lucide-react';
 import { AnimeSeries, Episode, MediaFormat } from '@/types';
 import { Button, Card } from '@/components/ui';
 import { saveSeries } from '@/lib/storage';
@@ -26,7 +26,6 @@ export default function EpisodeList({ series, format, onUpdate }: EpisodeListPro
 
   const nextEpisode = series.episodes.find(e => e.status !== 'ready');
   const isBusy = generatingEpisode !== null;
-  const allDone = !nextEpisode;
 
   useEffect(() => { autoRef.current = autoGenerate; }, [autoGenerate]);
 
@@ -118,71 +117,6 @@ export default function EpisodeList({ series, format, onUpdate }: EpisodeListPro
     }
   };
 
-  if (allDone && !error) {
-    return (
-      <div className='space-y-4'>
-        <h2 className='text-xl font-bold flex items-center gap-2'><BookOpen className='w-5 h-5' /> Episode Roadmap</h2>
-        {series.episodes.map((ep) => {
-          const isExpanded = !!expandedEpisodes[ep.number];
-          const allScenes = ep.acts.flatMap(a => a.scenes);
-          const visibleScenes = isExpanded ? allScenes : allScenes.slice(0, 2);
-
-          return (
-            <Card key={ep.number} className='p-4'>
-              <div className='flex items-center justify-between gap-4'>
-                <div className='flex-1'>
-                  <div className='flex items-center gap-3 mb-1'>
-                    <span className='px-2 py-0.5 rounded text-xs font-mono bg-green-100 text-green-700'>EP {ep.number}</span>
-                    <h3 className='font-bold text-gray-800'>{ep.title}</h3>
-                    <span className='text-xs text-gray-400'>({allScenes.length} scenes)</span>
-                  </div>
-                  <p className='text-sm text-gray-500 line-clamp-1'>{ep.synopsis}</p>
-                </div>
-                <div className='flex gap-2'>
-                  <Button size='sm' variant='outline' onClick={() => handleDownload(ep)} disabled={downloading !== null} className='gap-2'>
-                    {downloading === ep.number ? <Loader2 className='w-4 h-4 animate-spin' /> : <Download className='w-4 h-4' />}
-                    {downloading === ep.number ? (downloadProgress || 'Preparing...') : 'Download Episode'}
-                  </Button>
-                  <Button size='sm' className='bg-green-600 hover:bg-green-700' onClick={() => toggleEpisodeScenes(ep.number)}>
-                    {isExpanded ? <ChevronUp className='w-4 h-4 mr-2' /> : <Play className='w-4 h-4 mr-2' />}
-                    {isExpanded ? 'Hide Scenes' : `View All ${allScenes.length} Scenes`}
-                  </Button>
-                </div>
-              </div>
-
-              {isExpanded ? (
-                <div className='mt-4 space-y-6'>
-                  {ep.acts.map((act) => (
-                    <div key={act.number} className='space-y-3 border-t pt-4'>
-                      <h4 className='font-semibold text-purple-700'>Act {act.number}: {act.title} ({act.scenes.length} scenes)</h4>
-                      {act.scenes.map((scene) => (
-                        <SceneMediaView key={scene.id} scene={scene} format={format} />
-                      ))}
-                    </div>
-                  ))}
-                </div>
-              ) : (
-                <div className='mt-3 space-y-3'>
-                  {visibleScenes.map((scene) => (
-                    <SceneMediaView key={scene.id} scene={scene} format={format} />
-                  ))}
-                  {allScenes.length > 2 && (
-                    <button
-                      onClick={() => toggleEpisodeScenes(ep.number)}
-                      className='w-full py-2 text-sm font-medium text-purple-600 hover:text-purple-800 bg-purple-50 rounded-lg transition-colors'
-                    >
-                      + Show all {allScenes.length - 2} remaining scenes across {ep.acts.length} Acts
-                    </button>
-                  )}
-                </div>
-              )}
-            </Card>
-          );
-        })}
-      </div>
-    );
-  }
-
   return (
     <div className='space-y-4'>
       <div className='flex items-center justify-between'>
@@ -228,3 +162,63 @@ export default function EpisodeList({ series, format, onUpdate }: EpisodeListPro
           const allScenes = episode.acts.flatMap(a => a.scenes);
 
           return (
+            <Card key={episode.number} className={`p-4 transition-all ${isGenerating ? 'border-purple-400 bg-purple-50/30' : ''}`}>
+              <div className='flex items-center justify-between gap-4'>
+                <div className='flex-1'>
+                  <div className='flex items-center gap-3 mb-1'>
+                    <span className={`px-2 py-0.5 rounded text-xs font-mono ${isReady ? 'bg-green-100 text-green-700' : 'bg-gray-100 text-gray-600'}`}>
+                      EP {episode.number}
+                    </span>
+                    <h3 className='font-bold text-gray-800'>{episode.title}</h3>
+                    {isReady && <span className='text-xs text-gray-400'>({allScenes.length} scenes)</span>}
+                  </div>
+                  <p className='text-sm text-gray-500 line-clamp-1'>{episode.synopsis}</p>
+
+                  {isGenerating && (
+                    <div className='mt-3 space-y-2'>
+                      <div className='flex justify-between text-[10px] text-purple-600 font-medium'>
+                        <span>Generating Act {currentAct} of 5...</span>
+                        <span>{Math.round(episode.generationProgress)}%</span>
+                      </div>
+                      <div className='w-full h-1.5 bg-purple-100 rounded-full overflow-hidden'>
+                        <div className='h-full bg-purple-500 transition-all duration-500' style={{ width: `${episode.generationProgress}%` }} />
+                      </div>
+                    </div>
+                  )}
+                </div>
+
+                <div className='flex flex-wrap gap-2 justify-end'>
+                  {isReady && (
+                    <>
+                      <Button size='sm' variant='outline' onClick={() => handleDownload(episode)} disabled={downloading !== null} className='gap-2'>
+                        {downloading === episode.number ? <Loader2 className='w-4 h-4 animate-spin' /> : <Download className='w-4 h-4' />}
+                        {downloading === episode.number ? (downloadProgress || 'Preparing...') : 'Download Episode (ZIP)'}
+                      </Button>
+                      <Button size='sm' className='bg-green-600 hover:bg-green-700' onClick={() => toggleEpisodeScenes(episode.number)}>
+                        {isExpanded ? <ChevronUp className='w-4 h-4 mr-2' /> : <Play className='w-4 h-4 mr-2' />}
+                        {isExpanded ? 'Hide Scenes' : `View All ${allScenes.length} Scenes`}
+                      </Button>
+                    </>
+                  )}
+                </div>
+              </div>
+
+              {isReady && isExpanded && (
+                <div className='mt-4 space-y-6'>
+                  {episode.acts.map((act) => (
+                    <div key={act.number} className='space-y-3 border-t pt-4'>
+                      <h4 className='font-semibold text-purple-700'>Act {act.number}: {act.title} ({act.scenes.length} scenes)</h4>
+                      {act.scenes.map((scene) => (
+                        <SceneMediaView key={scene.id} scene={scene} format={format} />
+                      ))}
+                    </div>
+                  ))}
+                </div>
+              )}
+            </Card>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
