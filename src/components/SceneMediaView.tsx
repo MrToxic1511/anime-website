@@ -47,11 +47,12 @@ export default function SceneMediaView({ scene, format }: SceneMediaViewProps) {
   }, [scene.imageUrl]);
 
   const dialoguePreview = (scene.dialogue ?? '').toString().slice(0, 80);
+  const promptText = (scene.visualPrompt ?? '').toString();
 
   const generateImage = async () => {
     setBusy('image'); setError(null);
     try {
-      const res = await postJson('/api/media/image', { prompt: scene.visualPrompt });
+      const res = await postJson('/api/media/image', { prompt: promptText });
       if (!res.imageUrl) throw new Error('No image returned');
       const media: SceneMedia = { type: 'image', url: res.imageUrl };
       setImage(media);
@@ -68,8 +69,8 @@ export default function SceneMediaView({ scene, format }: SceneMediaViewProps) {
     try {
       const isConversion = fromImage?.type === 'image';
       const res = isConversion
-        ? await postJson('/api/media/image-to-video', { imageUrl: fromImage.url, prompt: scene.visualPrompt })
-        : await postJson('/api/media/video', { prompt: scene.visualPrompt });
+        ? await postJson('/api/media/image-to-video', { imageUrl: fromImage.url, prompt: promptText })
+        : await postJson('/api/media/video', { prompt: promptText });
       if (!res.videoBase64) throw new Error('No video returned');
       const media: SceneMedia = { type: 'video', url: `data:${res.mimeType || 'video/mp4'};base64,${res.videoBase64}` };
       setVideo(media);

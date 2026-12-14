@@ -118,7 +118,7 @@ export default function EpisodeList({ series, format, onUpdate }: EpisodeListPro
       for (let actNum = 1; actNum <= 5; actNum++) {
         setCurrentAct(actNum);
         const previousActsContext = episode.acts
-          .map(a => `Act ${a.number}: ${a.scenes.map(s => s.dialogue).join(' ')}`)
+          .map(a => `Act ${a.number}: ${a.scenes.map(s => (s.dialogue ?? '')).join(' ')}`)
           .join('\n')
           .substring(0, 1000);
 
@@ -215,7 +215,7 @@ export default function EpisodeList({ series, format, onUpdate }: EpisodeListPro
               <h3 className='font-bold text-gray-800'>
                 Generate Next Episode (Episode {nextEpisode.number} of {series.totalEpisodes})
               </h3>
-              <p className='text-xs text-gray-500 mt-0.5'>{nextEpisode.title} — {nextEpisode.synopsis.slice(0, 100)}...</p>
+              <p className='text-xs text-gray-500 mt-0.5'>{nextEpisode.title} — {(nextEpisode.synopsis ?? '').slice(0, 100)}...</p>
             </div>
             <Button onClick={generateNext} className='whitespace-nowrap'>
               {generatingEpisode !== null ? <Loader2 className='w-4 h-4 animate-spin' /> : <>Generate Next Episode <ChevronRight className='w-4 h-4 ml-1' /></>}
