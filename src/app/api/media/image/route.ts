@@ -62,7 +62,7 @@ export async function POST(request: NextRequest) {
 
     const cfRes = await postJsonHttps('api.cloudflare.com', apiPath, token, {
       prompt: animePrompt,
-      num_steps: 4,
+      steps: 4,
     });
 
     if (cfRes.status < 200 || cfRes.status >= 300) {
