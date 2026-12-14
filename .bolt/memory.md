@@ -25,11 +25,14 @@
 
 - Stack: Next.js App Router (`src/app/`), API routes under `src/app/api/`.
 - Text generation: Google Gemini `gemini-2.5-flash` (replaced Claude/Anthropic and OpenAI; OpenAI lib removed).
-- Media (fal.ai fully removed): images via Pollinations.ai URL endpoint (`flux-anime`, 1024×576, no API key, effectively unlimited); video via Hugging Face free Inference API (`Wan-AI/Wan2.1-T2V-1.3B` text-to-video, `Lightricks/LTX-Video` image-to-video) using `HF_TOKEN`.
-- Batch "Generate All Images" (EpisodeList.tsx, SceneMediaView.tsx sync): loops scenes lacking images across all acts per ready episode, sequential requests with 1.5s delay, auto-retry on 429 (waits longer, up to ~3 retries), Stop button halts after current scene; each image attached to scene and saved via saveSeries immediately so progress persists and is included in downloadEpisodeZip.
+- Media (fal.ai fully removed): images via Pollinations.ai URL endpoint (`flux-anime`, 1024×576, no API key); video via Hugging Face free Inference API (`Wan-AI/Wan2.1-T2V-1.3B` text-to-video, `Lightricks/LTX-Video` image-to-video) using a user-provided token.
+- Batch "Generate All Images" (EpisodeList.tsx, SceneMediaView.tsx sync): sequential requests across all acts per ready episode, 1.5s delay, auto-retry on 429 (up to ~3 retries), Stop button halts after current scene; each image saved immediately so progress persists and is included in downloadEpisodeZip.
+- **Storage hardening (crash fix):** all series data and base64 images live exclusively in IndexedDB; any localStorage use (only the tiny "selected series ID" pointer) is wrapped in try/catch so QuotaExceededError logs and skips instead of crashing. Selected series persists across reloads, preventing resets to the homepage during batch generation; "Back to Library" clears it intentionally.
+- **Image compression:** batch-generated images are drawn to an offscreen canvas, capped at 1024px wide, re-encoded as JPEG quality 0.75 before saving — keeps 70+ images under storage limits; on failure the original is kept.
+- **Crash root cause fixed:** a scene with a null text field crashed the scene panel on batch refresh ("slice" of null); now guarded for nullable scene fields.
 - Video results delivered as base64 for client playback; download button saves the currently displayed version.
 - All API keys server-only via `.env` (`GEMINI_API_KEY`, `HF_TOKEN`; documented in `.env.example`); never exposed to client.
-- Exponential-backoff retry on HTTP 429 for Gemini calls; missing/quota-exhausted HF_TOKEN shows a friendly message while image mode keeps working.
+- Exponential-backoff retry on HTTP 429 for Gemini calls; missing/quota-exhausted HF token shows a friendly message while image mode keeps working.
 - One-at-a-time and paced batch generation are deliberate to avoid rate-limit errors.
 
 ## Open questions & assumptions
@@ -37,3 +40,4 @@
 - `GEMINI_API_KEY` may not yet be set; app reports missing-key errors until then. `HF_TOKEN` is a required user-provided free token from huggingface.co/settings/tokens.
 - Free HF video models are shared/cold-started: first video per session may take 1–2 minutes; daily free quota assumed sufficient for testing.
 - Auto-generate delay (3s) and batch-image delay (1.5s) are chosen defaults; may need tuning for rate limits.
+- Canvas-compressed JPEGs (1024px, q0.75) assumed acceptable quality trade-off for storage headroom.

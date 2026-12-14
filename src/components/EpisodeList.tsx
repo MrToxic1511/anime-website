@@ -3,7 +3,7 @@ import { useState, useEffect, useRef } from 'react';
 import { Loader2, AlertCircle, BookOpen, ChevronRight, Zap, ZapOff, Download, Play, ChevronUp, Images, Square } from 'lucide-react';
 import { AnimeSeries, Episode, MediaFormat } from '@/types';
 import { Button, Card } from '@/components/ui';
-import { saveSeries } from '@/lib/storage';
+import { saveSeries, compressImageToDataUrl } from '@/lib/storage';
 import { sleep } from '@/lib/api-utils';
 import { downloadEpisodeZip } from '@/lib/download';
 import SceneMediaView from './SceneMediaView';
@@ -70,7 +70,8 @@ export default function EpisodeList({ series, format, onUpdate }: EpisodeListPro
           const data = await response.json();
 
           if (response.ok && data.imageUrl) {
-            scene.imageUrl = data.imageUrl;
+            // Compress on an offscreen canvas before saving so 70+ images stay small in IndexedDB
+            scene.imageUrl = await compressImageToDataUrl(data.imageUrl, 1024, 0.75);
             attached = true;
           } else if (response.status === 429 && attempt < 3) {
             const delay = 4000 * Math.pow(2, attempt);

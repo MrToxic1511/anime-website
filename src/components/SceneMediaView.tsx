@@ -46,6 +46,8 @@ export default function SceneMediaView({ scene, format }: SceneMediaViewProps) {
     setActive(prev => (prev?.type === 'video' ? prev : { type: 'image', url: scene.imageUrl! }));
   }, [scene.imageUrl]);
 
+  const dialoguePreview = (scene.dialogue ?? '').toString().slice(0, 80);
+
   const generateImage = async () => {
     setBusy('image'); setError(null);
     try {
@@ -144,7 +146,7 @@ export default function SceneMediaView({ scene, format }: SceneMediaViewProps) {
       <div className='relative rounded-lg overflow-hidden bg-black'>
         {active.type === 'image' ? (
           // eslint-disable-next-line @next/next/no-img-element
-          <img src={active.url} alt={scene.dialogue.slice(0, 80)} className='w-full aspect-video object-cover' />
+          <img src={active.url} alt={dialoguePreview} className='w-full aspect-video object-cover' />
         ) : (
           <video src={active.url} controls playsInline className='w-full aspect-video object-cover' />
         )}

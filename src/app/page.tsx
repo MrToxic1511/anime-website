@@ -1,10 +1,11 @@
 'use client';
-import { useState } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import Navbar from '@/components/Navbar';
 import StoryGenerator from '@/components/StoryGenerator';
 import CreatedStories from '@/components/CreatedStories';
 import EpisodeList from '@/components/EpisodeList';
 import { AnimeSeries, MediaFormat } from '@/types';
+import { getSeriesById, saveSelectedSeriesId, getSelectedSeriesId, clearSelectedSeriesId } from '@/lib/storage';
 import { Button } from '@/components/ui';
 import { ChevronLeft, LayoutDashboard } from 'lucide-react';
 
@@ -12,11 +13,33 @@ export default function HomePage() {
   const [selectedSeries, setSelectedSeries] = useState<AnimeSeries | null>(null);
   const [selectedFormat, setSelectedFormat] = useState<MediaFormat>('image');
   const [refreshTrigger, setRefreshTrigger] = useState(0);
+  const [restored, setRestored] = useState(false);
+
+  // Reopen the last-viewed series on load so a reload never resets to the homepage
+  useEffect(() => {
+    const id = getSelectedSeriesId();
+    if (!id) { setRestored(true); return; }
+    getSeriesById(id)
+      .then(series => { if (series) setSelectedSeries(series); })
+      .catch(err => console.warn('Failed to restore series:', err))
+      .finally(() => setRestored(true));
+  }, []);
 
   const handleSeriesCreated = (series: AnimeSeries, format: MediaFormat) => {
     setSelectedSeries(series);
     setSelectedFormat(format);
+    saveSelectedSeriesId(series.id);
     setRefreshTrigger(prev => prev + 1);
+  };
+
+  const handleSelectSeries = useCallback((series: AnimeSeries) => {
+    setSelectedSeries(series);
+    saveSelectedSeriesId(series.id);
+  }, []);
+
+  const handleBackToLibrary = () => {
+    setSelectedSeries(null);
+    clearSelectedSeriesId();
   };
 
   return (
@@ -26,7 +49,7 @@ export default function HomePage() {
         {selectedSeries ? (
           <div className='space-y-6'>
             <div className='flex items-center justify-between'>
-              <Button variant='ghost' onClick={() => setSelectedSeries(null)} className='gap-2'>
+              <Button variant='ghost' onClick={handleBackToLibrary} className='gap-2'>
                 <ChevronLeft className='w-4 h-4' /> Back to Library
               </Button>
               <div className='text-right'>
@@ -42,6 +65,7 @@ export default function HomePage() {
                   format={selectedFormat}
                   onUpdate={(updated) => {
                     setSelectedSeries(updated);
+                    saveSelectedSeriesId(updated.id);
                     setRefreshTrigger(prev => prev + 1);
                   }}
                 />
@@ -77,7 +101,7 @@ export default function HomePage() {
             </div>
             <div className='grid lg:grid-cols-3 gap-8 mb-12'>
               <div className='lg:col-span-2'><StoryGenerator onSeriesCreated={handleSeriesCreated} /></div>
-              <div className='lg:col-span-1'><CreatedStories onSelectSeries={setSelectedSeries} refreshTrigger={refreshTrigger} /></div>
+              <div className='lg:col-span-1'><CreatedStories onSelectSeries={handleSelectSeries} refreshTrigger={refreshTrigger} /></div>
             </div>
             <section className='mt-16'>
               <h2 className='text-3xl font-bold text-center mb-8'>Pro Features</h2>
