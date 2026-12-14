@@ -1,5 +1,5 @@
 'use client';
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { Loader2, ImageIcon, Film, ArrowRightLeft, ImageOff, WifiOff } from 'lucide-react';
 import { Button } from '@/components/ui';
 import { Scene, SceneMedia, MediaGenerationResponse } from '@/types';
@@ -38,6 +38,13 @@ export default function SceneMediaView({ scene, format }: SceneMediaViewProps) {
   );
   const [busy, setBusy] = useState<'image' | 'video' | null>(null);
   const [error, setError] = useState<string | null>(null);
+
+  // Sync when a new image is attached to the scene from outside (e.g. batch generation)
+  useEffect(() => {
+    if (!scene.imageUrl) return;
+    setImage(prev => (prev && prev.url === scene.imageUrl ? prev : { type: 'image', url: scene.imageUrl! }));
+    setActive(prev => (prev?.type === 'video' ? prev : { type: 'image', url: scene.imageUrl! }));
+  }, [scene.imageUrl]);
 
   const generateImage = async () => {
     setBusy('image'); setError(null);

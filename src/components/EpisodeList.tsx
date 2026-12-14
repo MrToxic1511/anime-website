@@ -1,6 +1,6 @@
 'use client';
 import { useState, useEffect, useRef } from 'react';
-import { Loader2, AlertCircle, BookOpen, ChevronRight, Zap, ZapOff, Download, Play, ChevronUp } from 'lucide-react';
+import { Loader2, AlertCircle, BookOpen, ChevronRight, Zap, ZapOff, Download, Play, ChevronUp, Images, Square } from 'lucide-react';
 import { AnimeSeries, Episode, MediaFormat } from '@/types';
 import { Button, Card } from '@/components/ui';
 import { saveSeries } from '@/lib/storage';
@@ -22,6 +22,9 @@ export default function EpisodeList({ series, format, onUpdate }: EpisodeListPro
   const [downloading, setDownloading] = useState<number | null>(null);
   const [downloadProgress, setDownloadProgress] = useState('');
   const [expandedEpisodes, setExpandedEpisodes] = useState<Record<number, boolean>>({});
+  const [batchEpisode, setBatchEpisode] = useState<number | null>(null);
+  const [batchProgress, setBatchProgress] = useState('');
+  const batchStopRef = useRef(false);
   const autoRef = useRef(false);
 
   const nextEpisode = series.episodes.find(e => e.status !== 'ready');
@@ -31,6 +34,72 @@ export default function EpisodeList({ series, format, onUpdate }: EpisodeListPro
 
   const toggleEpisodeScenes = (epNumber: number) => {
     setExpandedEpisodes(prev => ({ ...prev, [epNumber]: !prev[epNumber] }));
+  };
+
+  const stopBatch = () => { batchStopRef.current = true; };
+
+  const generateAllImages = async (episode: Episode) => {
+    setBatchEpisode(episode.number);
+    batchStopRef.current = false;
+    setError(null);
+
+    const updatedSeries: AnimeSeries = JSON.parse(JSON.stringify(series));
+    const target = updatedSeries.episodes.find(e => e.number === episode.number);
+    if (!target) return;
+
+    const pendingScenes = target.acts.flatMap(a => a.scenes).filter(s => !s.imageUrl);
+    const total = pendingScenes.length;
+
+    try {
+      for (let i = 0; i < pendingScenes.length; i++) {
+        if (batchStopRef.current) {
+          setBatchProgress('Stopped');
+          break;
+        }
+
+        const scene = pendingScenes[i];
+        setBatchProgress(`Generating image ${i + 1}/${total}...`);
+
+        let attached = false;
+        for (let attempt = 0; attempt <= 3 && !attached; attempt++) {
+          const response = await fetch('/api/media/image', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ prompt: scene.visualPrompt }),
+          });
+          const data = await response.json();
+
+          if (response.ok && data.imageUrl) {
+            scene.imageUrl = data.imageUrl;
+            attached = true;
+          } else if (response.status === 429 && attempt < 3) {
+            const delay = 4000 * Math.pow(2, attempt);
+            setBatchProgress(`Rate limited, retrying in ${Math.round(delay / 1000)}s (${i + 1}/${total})...`);
+            await sleep(delay);
+          } else {
+            throw new Error(data.error || `Failed to generate image ${i + 1}`);
+          }
+        }
+
+        // Persist after each scene so progress survives a page reload
+        await saveSeries(updatedSeries);
+        onUpdate(JSON.parse(JSON.stringify(updatedSeries)));
+
+        if (i < pendingScenes.length - 1 && !batchStopRef.current) {
+          await sleep(1500);
+        }
+      }
+
+      await saveSeries(updatedSeries);
+      onUpdate(JSON.parse(JSON.stringify(updatedSeries)));
+      setBatchProgress(batchStopRef.current ? 'Stopped' : `Done — ${total} images generated`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Batch image generation failed');
+      setBatchProgress('');
+    } finally {
+      setBatchEpisode(null);
+      setTimeout(() => setBatchProgress(''), 4000);
+    }
   };
 
   const generateEpisode = async (episodeNumber: number) => {
@@ -185,12 +254,26 @@ export default function EpisodeList({ series, format, onUpdate }: EpisodeListPro
                       </div>
                     </div>
                   )}
+
+                  {isReady && batchEpisode === episode.number && batchProgress && (
+                    <div className='mt-3 flex items-center gap-2 p-2 bg-purple-50 border border-purple-200 rounded-lg text-xs text-purple-700'>
+                      {batchProgress !== 'Stopped' && <Loader2 className='w-3 h-3 animate-spin' />}
+                      <span>{batchProgress}</span>
+                    </div>
+                  )}
                 </div>
 
                 <div className='flex flex-wrap gap-2 justify-end'>
                   {isReady && (
                     <>
-                      <Button size='sm' variant='outline' onClick={() => handleDownload(episode)} disabled={downloading !== null} className='gap-2'>
+                      <Button size='sm' variant='outline' onClick={() => stopBatch()} disabled={batchEpisode !== episode.number} className='gap-2'>
+                        <Square className='w-4 h-4' /> Stop
+                      </Button>
+                      <Button size='sm' variant='outline' onClick={() => generateAllImages(episode)} disabled={batchEpisode !== null || downloading !== null} className='gap-2'>
+                        {batchEpisode === episode.number ? <Loader2 className='w-4 h-4 animate-spin' /> : <Images className='w-4 h-4' />}
+                        Generate All Images
+                      </Button>
+                      <Button size='sm' variant='outline' onClick={() => handleDownload(episode)} disabled={downloading !== null || batchEpisode !== null} className='gap-2'>
                         {downloading === episode.number ? <Loader2 className='w-4 h-4 animate-spin' /> : <Download className='w-4 h-4' />}
                         {downloading === episode.number ? (downloadProgress || 'Preparing...') : 'Download Episode (ZIP)'}
                       </Button>
