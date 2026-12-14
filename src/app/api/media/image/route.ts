@@ -52,7 +52,7 @@ export async function POST(request: NextRequest) {
 
     if (!accountId || !token) {
       return NextResponse.json(
-        { error: 'Missing CLOUDFLARE_ACCOUNT_ID or CLOUDFLARE_API_TOKEN in Vercel.' },
+        { error: 'Missing CLOUDFLARE_ACCOUNT_ID or CLOUDFLARE_API_TOKEN.' },
         { status: 500 }
       );
     }
