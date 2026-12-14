@@ -60,7 +60,7 @@ export async function POST(request: NextRequest) {
     const animePrompt = `${prompt}, high quality anime style illustration, cel shaded, vibrant colors, detailed anime background, cinematic lighting`;
     const apiPath = `/client/v4/accounts/${accountId}/ai/run/@cf/black-forest-labs/flux-1-schnell`;
 
-    const cfRes = await postJsonHttps('https://cloudflare.com', apiPath, token, {
+    const cfRes = await postJsonHttps('api.cloudflare.com', apiPath, token, {
       prompt: animePrompt,
       num_steps: 4,
     });
