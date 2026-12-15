@@ -25,7 +25,7 @@
 
 - Stack: Next.js App Router (`src/app/`), API routes under `src/app/api/`.
 - Text generation: Google Gemini `gemini-2.5-flash` (replaced Claude/Anthropic and OpenAI; OpenAI lib removed).
-- **Image generation (`/api/media/image`):** Cloudflare Workers AI primary (replaced fal.ai and direct Pollinations calls); automatic retries with backoff, then seamless fallback to Pollinations.ai (flux-anime style prompt, 1024×576, no API key) on 429/neurons-quota/daily-limit errors or retry exhaustion. Fallback converts the buffer to `data:image/jpeg;base64,...` and returns the identical `{ imageUrl }` shape so single-scene and batch flows continue without interruption; works with Pollinations only if no Cloudflare credentials are set.
+- **Image generation (`/api/media/image`):** Cloudflare Workers AI primary; automatic retries with backoff. Fallback (replaced Pollinations, which 404'd and is fully removed) is now Google Gemini image generation using the same `GEMINI_API_KEY` — tries `gemini-2.5-flash-image` first, then `imagen-3.0-generate-002`. Triggered on 429/neurons-quota (daily 10,000-neuron limit)/daily-limit errors or retry exhaustion. Returns the identical base64 `{ imageUrl }` shape so single-scene and batch flows continue without interruption; no new credentials needed.
 - **Video (fal.ai fully removed):** Hugging Face free Inference API (`Wan-AI/Wan2.1-T2V-1.3B` text-to-video, `Lightricks/LTX-Video` image-to-video) using a user-provided token.
 - Batch "Generate All Images" (EpisodeList.tsx / SceneMediaView.tsx): sequential requests across all acts per ready episode, 1.5s delay, auto-retry on 429 (up to ~3), Stop button halts after current scene; each image saved immediately so progress persists and is included in downloadEpisodeZip.
 - **Storage hardening (crash fix):** all series data and base64 images live exclusively in IndexedDB; the tiny "selected series ID" localStorage pointer is wrapped in try/catch so QuotaExceededError logs and skips instead of crashing. Selected series persists across reloads; "Back to Library" clears it intentionally.
@@ -39,7 +39,8 @@
 ## Open questions & assumptions
 
 - `GEMINI_API_KEY` and Cloudflare credentials may not yet be set; app reports missing-key errors until then. `HF_TOKEN` is a required user-provided free token from huggingface.co/settings/tokens.
+- Gemini free-tier image generation has its own daily limits; separate from Cloudflare's pool, so simultaneous exhaustion is unlikely but possible — image generation pauses until quota reset if both are exhausted same-day.
+- Availability of `gemini-2.5-flash-image` on the user's key is assumed; Imagen fallback covers the case where it isn't.
 - Free HF video models are shared/cold-started: first video per session may take 1–2 minutes; daily free quota assumed sufficient for testing.
 - Auto-generate delay (3s) and batch-image delay (1.5s) are chosen defaults; may need tuning for rate limits.
 - Canvas-compressed JPEGs (1024px, q0.75) assumed acceptable quality trade-off for storage headroom.
-- Pollinations fallback assumed reliable and uncapped enough to absorb Cloudflare daily-limit exhaustion without user-visible failures.

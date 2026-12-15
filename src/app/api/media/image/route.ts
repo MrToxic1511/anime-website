@@ -3,6 +3,10 @@ import https from 'node:https';
 
 export const maxDuration = 60;
 
+const GEMINI_API_BASE = 'https://generativelanguage.googleapis.com/v1beta/models';
+const IMAGE_FLASH_MODEL = 'gemini-2.5-flash-image';
+const IMAGEN_MODEL = 'imagen-3.0-generate-002';
+
 function postJsonHttps(
   hostname: string,
   path: string,
@@ -41,18 +45,60 @@ function postJsonHttps(
 }
 
 /**
- * Free unlimited fallback: Pollinations.ai needs no API key and has no daily cap.
+ * Free-tier fallback: Google Gemini image generation using the same GEMINI_API_KEY
+ * as story generation. Tries gemini-2.5-flash-image first, then Imagen 3.
  * Returns a base64 data URL so the response shape stays identical to the
  * Cloudflare path — clients can't tell which provider served the image.
  */
-async function fetchPollinationsImage(animePrompt: string): Promise<string> {
-  const url = `https://pollinations.ai/${encodeURIComponent(animePrompt)}?width=1024&height=576&nologo=true&seed=${Date.now()}`;
-  const response = await fetch(url, { signal: AbortSignal.timeout(45000) });
-  if (!response.ok) {
-    throw new Error(`Pollinations fallback failed (${response.status})`);
+async function fetchGeminiImage(animePrompt: string): Promise<string> {
+  const apiKey = process.env.GEMINI_API_KEY;
+  if (!apiKey) {
+    throw new Error('GEMINI_API_KEY is not configured on the server — no image fallback available.');
   }
-  const buffer = Buffer.from(await response.arrayBuffer());
-  return 'data:image/jpeg;base64,' + buffer.toString('base64');
+
+  // Attempt 1: gemini-2.5-flash-image via generateContent
+  const flashRes = await fetch(`${GEMINI_API_BASE}/${IMAGE_FLASH_MODEL}:generateContent`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
+    body: JSON.stringify({
+      contents: [{ role: 'user', parts: [{ text: animePrompt }] }],
+      generationConfig: { responseModalities: ['IMAGE'] },
+    }),
+    signal: AbortSignal.timeout(60000),
+  });
+
+  if (flashRes.ok) {
+    const data = await flashRes.json();
+    const parts = data?.candidates?.[0]?.content?.parts ?? [];
+    const inline = parts.find((p: { inlineData?: { data?: string; mimeType?: string } }) => p.inlineData?.data);
+    if (inline?.inlineData?.data) {
+      const mime = inline.inlineData.mimeType || 'image/png';
+      return `data:${mime};base64,${inline.inlineData.data}`;
+    }
+  } else if (flashRes.status !== 404) {
+    const body = await flashRes.text();
+    console.warn(`[gemini-image] ${IMAGE_FLASH_MODEL} failed (${flashRes.status}): ${body.slice(0, 200)}`);
+  }
+
+  // Attempt 2: imagen-3.0-generate-002 via predict
+  const imagenRes = await fetch(`${GEMINI_API_BASE}/${IMAGEN_MODEL}:predict`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
+    body: JSON.stringify({ instances: [{ prompt: animePrompt }], parameters: { sampleCount: 1 } }),
+    signal: AbortSignal.timeout(60000),
+  });
+
+  if (!imagenRes.ok) {
+    const body = await imagenRes.text();
+    throw new Error(`Gemini image generation failed (${imagenRes.status}): ${body.slice(0, 200)}`);
+  }
+
+  const data = await imagenRes.json();
+  const prediction = data?.predictions?.[0];
+  const b64 = prediction?.bytesBase64Encoded ?? prediction?.image?.bytesBase64Encoded;
+  if (!b64) throw new Error('Gemini image generation returned no image.');
+  const mime = prediction?.mimeType || 'image/png';
+  return `data:${mime};base64,${b64}`;
 }
 
 export async function POST(request: NextRequest) {
@@ -99,7 +145,7 @@ export async function POST(request: NextRequest) {
     }
 
     // Cloudflare missing, rate limited, quota exhausted, or failed after retries
-    const fallbackUrl = await fetchPollinationsImage(animePrompt);
+    const fallbackUrl = await fetchGeminiImage(animePrompt);
     return NextResponse.json({ imageUrl: fallbackUrl, fallback: true });
   } catch (error) {
     const detail = error instanceof Error ? error.message : 'Image generation failed';
