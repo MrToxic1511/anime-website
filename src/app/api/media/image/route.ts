@@ -5,7 +5,6 @@ export const maxDuration = 60;
 
 const GEMINI_API_BASE = 'https://generativelanguage.googleapis.com/v1beta/models';
 const IMAGE_FLASH_MODEL = 'gemini-2.5-flash-image';
-const IMAGEN_MODEL = 'imagen-3.0-generate-002';
 
 function postJsonHttps(
   hostname: string,
@@ -45,10 +44,9 @@ function postJsonHttps(
 }
 
 /**
- * Free-tier fallback: Google Gemini image generation using the same GEMINI_API_KEY
- * as story generation. Tries gemini-2.5-flash-image first, then Imagen 3.
- * Returns a base64 data URL so the response shape stays identical to the
- * Cloudflare path — clients can't tell which provider served the image.
+ * Fallback: Google Gemini image generation using the same GEMINI_API_KEY
+ * as story generation. Returns a base64 data URL so the response shape stays
+ * identical to the Cloudflare path — clients can't tell which provider served the image.
  */
 async function fetchGeminiImage(animePrompt: string): Promise<string> {
   const apiKey = process.env.GEMINI_API_KEY;
@@ -56,49 +54,26 @@ async function fetchGeminiImage(animePrompt: string): Promise<string> {
     throw new Error('GEMINI_API_KEY is not configured on the server — no image fallback available.');
   }
 
-  // Attempt 1: gemini-2.5-flash-image via generateContent
-  const flashRes = await fetch(`${GEMINI_API_BASE}/${IMAGE_FLASH_MODEL}:generateContent`, {
+  const response = await fetch(`${GEMINI_API_BASE}/${IMAGE_FLASH_MODEL}:generateContent`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
     body: JSON.stringify({
-      contents: [{ role: 'user', parts: [{ text: animePrompt }] }],
+      contents: [{ parts: [{ text: animePrompt }] }],
       generationConfig: { responseModalities: ['IMAGE'] },
     }),
     signal: AbortSignal.timeout(60000),
   });
 
-  if (flashRes.ok) {
-    const data = await flashRes.json();
-    const parts = data?.candidates?.[0]?.content?.parts ?? [];
-    const inline = parts.find((p: { inlineData?: { data?: string; mimeType?: string } }) => p.inlineData?.data);
-    if (inline?.inlineData?.data) {
-      const mime = inline.inlineData.mimeType || 'image/png';
-      return `data:${mime};base64,${inline.inlineData.data}`;
-    }
-  } else if (flashRes.status !== 404) {
-    const body = await flashRes.text();
-    console.warn(`[gemini-image] ${IMAGE_FLASH_MODEL} failed (${flashRes.status}): ${body.slice(0, 200)}`);
+  if (!response.ok) {
+    const body = await response.text();
+    throw new Error(`Gemini image generation failed (${response.status}): ${body.slice(0, 200)}`);
   }
 
-  // Attempt 2: imagen-3.0-generate-002 via predict
-  const imagenRes = await fetch(`${GEMINI_API_BASE}/${IMAGEN_MODEL}:predict`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
-    body: JSON.stringify({ instances: [{ prompt: animePrompt }], parameters: { sampleCount: 1 } }),
-    signal: AbortSignal.timeout(60000),
-  });
-
-  if (!imagenRes.ok) {
-    const body = await imagenRes.text();
-    throw new Error(`Gemini image generation failed (${imagenRes.status}): ${body.slice(0, 200)}`);
-  }
-
-  const data = await imagenRes.json();
-  const prediction = data?.predictions?.[0];
-  const b64 = prediction?.bytesBase64Encoded ?? prediction?.image?.bytesBase64Encoded;
-  if (!b64) throw new Error('Gemini image generation returned no image.');
-  const mime = prediction?.mimeType || 'image/png';
-  return `data:${mime};base64,${b64}`;
+  const data = await response.json();
+  const parts = data?.candidates?.[0]?.content?.parts ?? [];
+  const base64 = parts.find((p: { inlineData?: { data?: string } }) => p.inlineData)?.inlineData?.data;
+  if (!base64) throw new Error('Gemini image generation returned no image.');
+  return `data:image/png;base64,${base64}`;
 }
 
 export async function POST(request: NextRequest) {
